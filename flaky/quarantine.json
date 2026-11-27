@@ -1,0 +1,14 @@
+{
+  "_comment": "Single source of truth for quarantined tests. Every @quarantine tag needs an entry here. See docs/FLAKY_TEST_POLICY.md",
+  "entries": [
+    {
+      "file": "tests/quarantined.spec.ts",
+      "title": "community page loads",
+      "owner": "@your-github-handle",
+      "issue": "https://github.com/your-org/your-repo/issues/1",
+      "quarantinedOn": "2026-11-20",
+      "slaDays": 14,
+      "reason": "Intermittent heading render timeout (example entry - replace)"
+    }
+  ]
+}

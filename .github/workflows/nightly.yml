@@ -1,0 +1,124 @@
+name: Nightly full regression
+
+on:
+  schedule:
+    - cron: '0 20 * * *'   # 20:00 UTC daily
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write            # to open [flaky] issues
+
+jobs:
+  # ---------- Full regression: 3 browsers x 2 shards ----------
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [chromium, firefox, webkit]
+        shard: [1, 2]
+    env:
+      CI: true
+      PW_BLOB: '1'
+      FLAKY_SHARD_ID: ${{ matrix.project }}-${{ matrix.shard }}
+      PLAYWRIGHT_BLOB_OUTPUT_FILE_NAME: report-${{ matrix.project }}-${{ matrix.shard }}.zip
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps ${{ matrix.project }}
+      - name: Run Playwright
+        run: npx playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }}/2 --grep-invert @quarantine
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shard-${{ matrix.project }}-${{ matrix.shard }}
+          path: |
+            blob-report/
+            allure-results/
+            flaky-results/
+            test-results/
+          retention-days: 14
+
+  # ---------- Merge reports, track flakiness ----------
+  report:
+    needs: regression
+    if: always()
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: shard-*
+          path: all
+
+      - name: Merge HTML report (includes traces)
+        run: |
+          mkdir -p blob-reports allure-results
+          cp all/*/blob-report/*.zip blob-reports/ 2>/dev/null || true
+          cp -r all/*/allure-results/* allure-results/ 2>/dev/null || true
+          npx playwright merge-reports --reporter html ./blob-reports
+
+      - name: Generate Allure report
+        run: npx allure generate allure-results --clean -o allure-report
+
+      - name: Flaky summary + open issues for new flaky tests
+        run: node scripts/aggregate-flaky.mjs all --open-issues
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nightly-playwright-html-report
+          path: playwright-report/
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nightly-allure-report
+          path: |
+            allure-report/
+            allure-results/
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nightly-flaky-summary
+          path: flaky-summary.md
+          retention-days: 90
+
+  # ---------- Quarantine: non-blocking data collection + SLA audit ----------
+  quarantine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CI: true
+      FLAKY_SHARD_ID: quarantine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+
+      - name: SLA audit (fails nightly when a quarantine SLA is breached)
+        run: npm run policy:check:strict
+
+      - run: npx playwright install --with-deps chromium
+      - name: Run quarantined tests (informational)
+        continue-on-error: true
+        run: npm run test:quarantine
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quarantine-results
+          path: |
+            playwright-report/
+            allure-results/
+            flaky-results/
+            test-results/
+          retention-days: 30

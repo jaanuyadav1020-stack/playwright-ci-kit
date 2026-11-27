@@ -1,0 +1,24 @@
+{
+  "name": "playwright-ci-kit",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test --grep-invert @quarantine",
+    "test:pr": "playwright test --project=chromium --grep-invert @quarantine",
+    "test:nightly": "playwright test --grep-invert @quarantine",
+    "test:quarantine": "playwright test --project=chromium --grep @quarantine",
+    "report:html": "playwright show-report",
+    "report:allure": "allure generate allure-results --clean -o allure-report && allure open allure-report",
+    "flaky:summary": "node scripts/aggregate-flaky.mjs flaky-results",
+    "policy:check": "node scripts/check-quarantine.mjs",
+    "policy:check:strict": "node scripts/check-quarantine.mjs --strict-sla"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0",
+    "@types/node": "^20.14.0",
+    "allure-commandline": "^2.32.0",
+    "allure-playwright": "^3.0.0",
+    "typescript": "^5.6.0"
+  }
+}
